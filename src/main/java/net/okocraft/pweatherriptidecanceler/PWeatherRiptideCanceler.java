@@ -1,7 +1,5 @@
 package net.okocraft.pweatherriptidecanceler;
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
@@ -20,6 +18,9 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.java.JavaPlugin;
+
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 
 public final class PWeatherRiptideCanceler extends JavaPlugin implements Listener {
 
