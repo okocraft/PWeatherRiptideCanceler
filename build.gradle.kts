@@ -1,37 +1,21 @@
 plugins {
-    `java-library`
-    alias(libs.plugins.paperweight.userdev)
-    alias(libs.plugins.run.paper)
-    alias(libs.plugins.jcommon)
+    alias(libs.plugins.paperNms)
 }
 
 group = "net.okocraft.pweatherriptidecanceler"
-version = "2.0"
-val mcVersion = libs.versions.paper.get().replaceAfter(".build", "").removeSuffix(".build")
-val fullVersion = "${version}-mc${mcVersion}"
+// The version of the jar and of plugin.yml carries the Minecraft version it is built for.
+version = "2.0-mc${libs.versions.paper.get().replaceAfter(".build", "").removeSuffix(".build")}"
 
-dependencies {
-    paperweight.paperDevBundle(libs.versions.paper.get())
+repositories {
+    mavenCentral()
 }
 
-jcommon {
-    javaVersion = JavaVersion.VERSION_25
+paperPlugin {
+    paper(libs.paper.api)
+    jarName = "PWeatherRiptideCanceler-${project.version}"
 }
 
-tasks {
-    processResources {
-        filesMatching(listOf("plugin.yml")) {
-            expand("projectVersion" to fullVersion, "minecraftVersion" to mcVersion)
-        }
-    }
-
-    jar {
-        archiveFileName = "PWeatherRiptideCanceler-${fullVersion}.jar"
-    }
-
-    runServer {
-        minecraftVersion(mcVersion)
-        systemProperty("com.mojang.eula.agree", "true")
-        systemProperty("paper.disablePluginRemapping", "true")
-    }
+tasks.runServer {
+    systemProperty("com.mojang.eula.agree", "true")
+    systemProperty("paper.disablePluginRemapping", "true")
 }
