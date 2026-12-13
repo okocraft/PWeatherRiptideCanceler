@@ -1,4 +1,5 @@
 import { scenario } from "@okocraft/paper-e2e";
+import { ESSENTIALS_UNSUPPORTED_VERSION_ERROR } from "./support.ts";
 
 /** Enabling finished before Alice joined; a late failure would be logged within this time. */
 const LATE_FAILURE_WINDOW_MS = 1_000;
@@ -6,6 +7,7 @@ const LATE_FAILURE_WINDOW_MS = 1_000;
 export default scenario({
     id: "OP-000",
     title: "PWeatherRiptideCanceler enables and a player can join",
+    expectedErrors: ESSENTIALS_UNSUPPORTED_VERSION_ERROR,
     bots: ["Alice"],
     async run(env, t) {
         const logged = () =>

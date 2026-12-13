@@ -1,5 +1,6 @@
 import { scenario } from "@okocraft/paper-e2e";
 import {
+    ESSENTIALS_UNSUPPORTED_VERSION_ERROR,
     ALICE_SPOT,
     equip,
     expectTridentStays,
@@ -7,13 +8,11 @@ import {
     itemEntities,
     NO_DROP_WINDOW_MS,
     observeDrop,
-    RAIN_PACKETS,
     RIPTIDE_TRIDENT,
     type Spot,
     stormyPlayer,
     useItem,
-    waitForBlock,
-    waitForPlayerAt,
+    arrive,
 } from "./support.ts";
 
 /** The columns whose biome the scenario changes: Alice's column plus a margin. */
@@ -36,7 +35,8 @@ const WATER_SPOT: Spot = { x: 10, y: -60, z: 10 };
 export default scenario({
     id: "BT-004",
     title: "Places where the client would not see rain",
-    bots: [{ username: "Alice", recordPackets: RAIN_PACKETS }],
+    expectedErrors: ESSENTIALS_UNSUPPORTED_VERSION_ERROR,
+    bots: ["Alice"],
     async run(env, t) {
         const alice = env.bot("Alice");
         const run = (command: string) => env.server.run(command, 150);
@@ -109,10 +109,10 @@ export default scenario({
             await run(
                 `execute in minecraft:the_end run fillbiome ${END_PLATFORM_X - 2} ${END_PLATFORM_Y - 3} -2 ${END_PLATFORM_X + 2} ${END_PLATFORM_Y + 5} 2 minecraft:plains`,
             );
-            await run(
-                `minecraft:execute in minecraft:the_end run minecraft:tp Alice ${END_PLATFORM_X} ${END_PLATFORM_Y} 0`,
-            );
-            await waitForPlayerAt(env, "Alice", END_SPOT);
+            await env.teleport("Alice", END_PLATFORM_X, END_PLATFORM_Y, 0, {
+                world: "minecraft:the_end",
+            });
+            await arrive(env, "Alice", END_SPOT);
             await equip(env, "Alice", { main: RIPTIDE_TRIDENT });
             await useItem(env, alice, "main");
             await t.checkAbsent({
@@ -126,10 +126,10 @@ export default scenario({
                 observe: stays(END_SPOT),
                 expect: expectTridentStays,
             });
-            await run(
-                `minecraft:execute in minecraft:overworld run minecraft:tp Alice ${ALICE_SPOT.x} ${ALICE_SPOT.y} ${ALICE_SPOT.z}`,
-            );
-            await waitForPlayerAt(env, "Alice", ALICE_SPOT);
+            await env.teleport("Alice", ALICE_SPOT.x, ALICE_SPOT.y, ALICE_SPOT.z, {
+                world: "minecraft:overworld",
+            });
+            await arrive(env, "Alice", ALICE_SPOT);
         });
 
         await t.step("Alice uses the trident in the open air of the plains (control)", async () => {
@@ -152,10 +152,11 @@ export default scenario({
             const { x, y, z } = WATER_SPOT;
             await env.fill([x - 1, y, z - 1], [x + 1, y, z + 1], "stone", { mode: "hollow" });
             await env.setBlock(x, y, z, "water");
-            // Essentials moves a teleport away from water, so the vanilla command is named.
-            await run(`minecraft:tp Alice ${x} ${y} ${z}`);
-            await waitForPlayerAt(env, "Alice", WATER_SPOT);
-            await waitForBlock(env, WATER_SPOT, "minecraft:water");
+            await env.teleport("Alice", x, y, z);
+            await arrive(env, "Alice", WATER_SPOT);
+            if (!(await env.waitForBlock(WATER_SPOT, "minecraft:water"))) {
+                throw new Error("setup failed: the block at Alice's feet is not water");
+            }
             await equip(env, "Alice", { main: RIPTIDE_TRIDENT });
             await useItem(env, alice, "main");
             await t.checkAbsent({

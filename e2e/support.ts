@@ -20,9 +20,6 @@ const SETUP_TIMEOUT_MS = 5_000;
 /** The client rain level above which the plugin considers that the client sees rain. */
 export const CLIENT_RAIN_THRESHOLD = 0.2;
 
-/** The packets that tell a client the rain level; declare them in `bots` (`recordPackets`). */
-export const RAIN_PACKETS = /game_state_change/;
-
 /** Items are removed before every use, so only that use's drop is counted; a thrown trident lands within a few blocks. */
 const NEAR_BLOCKS = 16;
 
@@ -55,59 +52,27 @@ function nearItems(spot: Spot, extra = ""): string {
 const RIPTIDE_NBT =
     ',nbt={Item:{id:"minecraft:trident",components:{"minecraft:enchantments":{"minecraft:riptide":3}}}}';
 
-/** Runs an `execute if/unless` command and returns the count it reports (0 when the test fails). */
-async function matches(env: E2eEnv, command: string): Promise<number> {
-    const lines = await env.server.runUntil(command, /Test (passed|failed)/, 3_000, 0);
-    const passed = lines.find((line) => line.includes("Test passed"));
-    if (passed === undefined) {
-        if (lines.some((line) => line.includes("Test failed"))) return 0;
-        throw new Error(`no answer to "${command}": ${lines.join(" | ")}`);
+/** Waits until the player stands at the spot (so also in the spot's dimension); throws when it does not. */
+export async function arrive(env: E2eEnv, player: string, spot: Spot): Promise<void> {
+    const options = spot.dimension === undefined ? {} : { world: spot.dimension };
+    if (!(await env.waitForPlayerAt(player, spot, options))) {
+        throw new Error(`setup failed: ${player} is not at ${spot.x} ${spot.y} ${spot.z}`);
     }
-    const count = /count: (\d+)/i.exec(passed)?.[1];
-    return count === undefined ? 1 : Number(count);
-}
-
-/** Waits until an `execute if` command passes; throws when it does not within the timeout. */
-async function waitForMatch(env: E2eEnv, command: string, what: string): Promise<void> {
-    const reached = await env.waitUntil(
-        async () => (await matches(env, command)) > 0,
-        SETUP_TIMEOUT_MS,
-    );
-    if (!reached) throw new Error(`setup failed: ${what}`);
 }
 
 /** How many item entities lie near the spot. */
 export function itemEntities(env: E2eEnv, spot: Spot): Promise<number> {
-    return matches(env, nearItems(spot));
+    return env.matches(nearItems(spot));
 }
 
 /** How many dropped Riptide III tridents lie near the spot. */
 function droppedTridents(env: E2eEnv, spot: Spot): Promise<number> {
-    return matches(env, nearItems(spot, RIPTIDE_NBT));
-}
-
-/** Waits until the player stands at the spot (so also in the spot's dimension). */
-export function waitForPlayerAt(env: E2eEnv, player: string, spot: Spot): Promise<void> {
-    const dimension = inDimension(spot);
-    return waitForMatch(
-        env,
-        `execute ${dimension}if entity @a[name=${player},x=${spot.x},y=${spot.y},z=${spot.z},distance=..4]`,
-        `${player} is not at ${spot.x} ${spot.y} ${spot.z}`,
-    );
-}
-
-/** Waits until the block at the spot (the player's feet) is the given block (`minecraft:water`). */
-export function waitForBlock(env: E2eEnv, spot: Spot, block: string): Promise<void> {
-    return waitForMatch(
-        env,
-        `execute if block ${spot.x} ${spot.y} ${spot.z} ${block}`,
-        `the block at ${spot.x} ${spot.y} ${spot.z} is not ${block}`,
-    );
+    return env.matches(nearItems(spot, RIPTIDE_NBT));
 }
 
 /** Whether the item of the player's slot (`weapon.mainhand`, `weapon.offhand`, `hotbar.3`) matches. */
 async function holds(env: E2eEnv, player: string, slot: string, item: string): Promise<boolean> {
-    return (await matches(env, `execute if items entity ${player} ${slot} ${item}`)) > 0;
+    return (await env.matches(`execute if items entity ${player} ${slot} ${item}`)) > 0;
 }
 
 /** Whether the player has a trident in the inventory or in the off hand. */
@@ -124,7 +89,7 @@ export async function hasTrident(env: E2eEnv, player: string): Promise<boolean> 
  */
 export async function hands(env: E2eEnv, player: string) {
     const describe = async (slot: string) => {
-        if ((await matches(env, `execute unless items entity ${player} ${slot} *`)) > 0)
+        if ((await env.matches(`execute unless items entity ${player} ${slot} *`)) > 0)
             return "empty";
         if (await holds(env, player, slot, RIPTIDE_TRIDENT)) return "riptide-trident";
         if (await holds(env, player, slot, "minecraft:trident")) return "trident";
@@ -137,10 +102,13 @@ export async function hands(env: E2eEnv, player: string) {
     };
 }
 
-/** What the player's own client holds in the hands (the item names, or null when empty). */
+/**
+ * What the player's own client holds in the hands (the item names, or null when empty). The off
+ * hand has no bot API, so it is read from mineflayer's inventory (slot 45).
+ */
 export function clientHands(bot: TestBot) {
     return {
-        mainHand: bot.raw.inventory.slots[bot.raw.quickBarSlot + 36]?.name ?? null,
+        mainHand: bot.heldItem?.name ?? null,
         offHand: bot.raw.inventory.slots[45]?.name ?? null,
     };
 }
@@ -176,27 +144,9 @@ export async function equip(
     }
 }
 
-const lastLevels = new WeakMap<TestBot, number>();
-
-/**
- * The rain level the client was last told (0 until it was told something). It reads the recorded
- * packets and remembers the last value, because mineflayer's own `rainState` is reset by the
- * start/stop packets of `/pweather reset` although the level the plugin reads stays frozen. Call
- * it before anything that clears the bot's buffers.
- */
-export function clientRainLevel(bot: TestBot): number {
-    for (const packet of bot.packets) {
-        const data = packet.data as { reason?: string; gameMode?: number };
-        if (packet.name === "game_state_change" && data.reason === "rain_level_change") {
-            lastLevels.set(bot, data.gameMode ?? 0);
-        }
-    }
-    return lastLevels.get(bot) ?? 0;
-}
-
 /** Waits until the client has been told the full rain level (1). */
 export async function waitForFullRain(env: E2eEnv, bot: TestBot): Promise<void> {
-    const reached = await env.waitUntil(() => clientRainLevel(bot) >= 1, RAIN_RAMP_TIMEOUT_MS);
+    const reached = await env.waitUntil(() => bot.rainLevel >= 1, RAIN_RAMP_TIMEOUT_MS);
     if (!reached) throw new Error(`the client rain level of ${bot.username} did not reach 1`);
 }
 
@@ -210,13 +160,9 @@ export async function playerWeather(
     type: "storm" | "clear",
 ): Promise<string[]> {
     const bot = env.bot(player);
-    clientRainLevel(bot);
     const said = await env.say(player, `/pweather ${type}`, 300);
     const reached = await env.waitUntil(
-        () =>
-            type === "storm"
-                ? clientRainLevel(bot) >= 1
-                : clientRainLevel(bot) <= CLIENT_RAIN_THRESHOLD,
+        () => (type === "storm" ? bot.rainLevel >= 1 : bot.rainLevel <= CLIENT_RAIN_THRESHOLD),
         RAIN_RAMP_TIMEOUT_MS,
     );
     if (!reached)
@@ -228,7 +174,7 @@ export async function playerWeather(
 export async function serverWeather(env: E2eEnv, type: "rain" | "clear"): Promise<void> {
     await env.server.run(`minecraft:weather ${type} 1000000`, 100);
     const raining = async () =>
-        (await matches(env, 'execute if predicate {type:"minecraft:weather_check",raining:true}')) >
+        (await env.matches('execute if predicate {type:"minecraft:weather_check",raining:true}')) >
         0;
     const reached = await env.waitUntil(
         async () => (await raining()) === (type === "rain"),
@@ -247,22 +193,17 @@ export async function useItem(env: E2eEnv, bot: TestBot, hand: "main" | "off"): 
     const holding = await env.waitUntil(() => clientHands(bot)[key] !== null, SETUP_TIMEOUT_MS);
     if (!holding)
         throw new Error(`setup failed: ${bot.username}'s client holds nothing in the ${key}`);
-    clientRainLevel(bot);
-    bot.raw.activateItem(hand === "off");
+    // `useHeldItem` is the main hand only; mineflayer's own call takes the off hand.
+    if (hand === "off") bot.raw.activateItem(true);
+    else bot.useHeldItem();
     await env.sayUntil(bot.username, "/minecraft:me use-handled", /\* \w+ use-handled/);
 }
 
 /** Puts a player where the plugin can be tested: Essentials permission, clear server, at the spot. */
 export async function preparePlayer(env: E2eEnv, player: string): Promise<void> {
-    const bot = env.bot(player);
     await env.permission(player, "essentials.pweather", "true");
-    // Essentials replaces `tp`, so the vanilla command is named.
-    await env.server.run(
-        `minecraft:tp ${player} ${ALICE_SPOT.x} ${ALICE_SPOT.y} ${ALICE_SPOT.z}`,
-        100,
-    );
-    await waitForPlayerAt(env, player, ALICE_SPOT);
-    bot.raw.setQuickBarSlot(0);
+    await env.teleport(player, ALICE_SPOT.x, ALICE_SPOT.y, ALICE_SPOT.z);
+    await arrive(env, player, ALICE_SPOT);
     await serverWeather(env, "clear");
 }
 
@@ -294,3 +235,15 @@ export async function observeDrop(env: E2eEnv, player: string) {
         items: await itemEntities(env, ALICE_SPOT),
     };
 }
+
+/**
+ * EssentialsX 2.22.0 logs this on every start: it does not list Paper 26.3 as supported, yet its
+ * `/pweather` works, which is all the scenarios use of it.
+ */
+export const ESSENTIALS_UNSUPPORTED_VERSION_ERROR = [
+    {
+        pattern: /\[Essentials\] You are running an unsupported server version!/,
+        because:
+            "EssentialsX 2.22.0 does not know this Paper version and logs it on every start; /pweather still works",
+    },
+];

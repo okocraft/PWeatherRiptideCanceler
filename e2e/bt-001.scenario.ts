@@ -1,10 +1,10 @@
 import { scenario } from "@okocraft/paper-e2e";
 import {
+    ESSENTIALS_UNSUPPORTED_VERSION_ERROR,
     clientHands,
     equip,
     hasTrident,
     observeDrop,
-    RAIN_PACKETS,
     RIPTIDE_TRIDENT,
     stormyPlayer,
     useItem,
@@ -13,7 +13,8 @@ import {
 export default scenario({
     id: "BT-001",
     title: "A riptide trident in the main hand is dropped when only the client sees rain",
-    bots: [{ username: "Alice", recordPackets: RAIN_PACKETS }],
+    expectedErrors: ESSENTIALS_UNSUPPORTED_VERSION_ERROR,
+    bots: ["Alice"],
     async run(env, t) {
         const alice = env.bot("Alice");
         const said = await stormyPlayer(env, "Alice");

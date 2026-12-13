@@ -1,5 +1,6 @@
 import { scenario } from "@okocraft/paper-e2e";
 import {
+    ESSENTIALS_UNSUPPORTED_VERSION_ERROR,
     ALICE_SPOT,
     equip,
     hands,
@@ -7,7 +8,6 @@ import {
     itemEntities,
     NO_DROP_WINDOW_MS,
     observeDrop,
-    RAIN_PACKETS,
     RIPTIDE_TRIDENT,
     stormyPlayer,
     useItem,
@@ -16,7 +16,8 @@ import {
 export default scenario({
     id: "BT-003",
     title: "Items that are not a held riptide trident are left alone",
-    bots: [{ username: "Alice", recordPackets: RAIN_PACKETS }],
+    expectedErrors: ESSENTIALS_UNSUPPORTED_VERSION_ERROR,
+    bots: ["Alice"],
     async run(env, t) {
         const alice = env.bot("Alice");
         await stormyPlayer(env, "Alice");

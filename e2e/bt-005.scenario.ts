@@ -1,7 +1,7 @@
 import { scenario } from "@okocraft/paper-e2e";
 import {
+    ESSENTIALS_UNSUPPORTED_VERSION_ERROR,
     CLIENT_RAIN_THRESHOLD,
-    clientRainLevel,
     ALICE_SPOT,
     equip,
     expectTridentStays,
@@ -11,7 +11,6 @@ import {
     observeDrop,
     playerWeather,
     preparePlayer,
-    RAIN_PACKETS,
     RIPTIDE_TRIDENT,
     serverWeather,
     useItem,
@@ -21,13 +20,14 @@ import {
 export default scenario({
     id: "BT-005",
     title: "Client weather and server weather together",
-    bots: [{ username: "Alice", recordPackets: RAIN_PACKETS }],
+    expectedErrors: ESSENTIALS_UNSUPPORTED_VERSION_ERROR,
+    bots: ["Alice"],
     async run(env, t) {
         const alice = env.bot("Alice");
         await preparePlayer(env, "Alice");
 
         const stays = async () => ({
-            lastRainLevelTold: clientRainLevel(alice),
+            lastRainLevelTold: alice.rainLevel,
             carried: await hands(env, "Alice"),
             items: await itemEntities(env, ALICE_SPOT),
         });
