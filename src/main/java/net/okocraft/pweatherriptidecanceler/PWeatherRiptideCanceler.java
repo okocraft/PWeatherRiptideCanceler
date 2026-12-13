@@ -33,6 +33,11 @@ public final class PWeatherRiptideCanceler extends JavaPlugin implements Listene
 
     @EventHandler
     private void onPlayerInteract(PlayerInteractEvent event) {
+        // Riptide starts when the item is used, not when the player swings or punches.
+        if (!event.getAction().isRightClick()) {
+            return;
+        }
+
         handlePlayerUseTrident(event.getPlayer(), event.getHand());
     }
 
@@ -66,10 +71,15 @@ public final class PWeatherRiptideCanceler extends JavaPlugin implements Listene
         if (hand == EquipmentSlot.OFF_HAND) {
             PlayerInventory inv = player.getInventory();
             ItemStack mainHandItem = inv.getItemInMainHand();
-            inv.setItemInMainHand(inv.getItemInOffHand());
+            ItemStack offHandItem = inv.getItemInOffHand();
+            inv.setItemInMainHand(offHandItem);
             inv.setItemInOffHand(null);
-            player.dropItem(true);
+            boolean dropped = player.dropItem(true);
             inv.setItemInMainHand(mainHandItem);
+            if (!dropped) {
+                // Another plugin cancelled the drop, and the server has put the item back in the main hand.
+                inv.setItemInOffHand(offHandItem);
+            }
         } else {
             player.dropItem(true);
         }
