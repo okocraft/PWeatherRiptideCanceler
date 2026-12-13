@@ -184,9 +184,16 @@ export async function serverWeather(env: E2eEnv, type: "rain" | "clear"): Promis
 }
 
 /**
- * Right-clicks in the air with the hand (no release, no swing), then waits for the answer to a
- * command the bot sends after it: one connection's packets are handled in order, so the plugin
- * has handled the use by then. Waits first until the client holds something in that hand.
+ * Sends the action, then waits for the answer to a command the bot sends after it: one
+ * connection's packets are handled in order, so the plugin has handled the action by then.
+ */
+async function settle(env: E2eEnv, bot: TestBot): Promise<void> {
+    await env.sayUntil(bot.username, "/minecraft:me use-handled", /\* \w+ use-handled/);
+}
+
+/**
+ * Right-clicks in the air with the hand (no release, no swing), then waits until the server has
+ * handled it. Waits first until the client holds something in that hand.
  */
 export async function useItem(env: E2eEnv, bot: TestBot, hand: "main" | "off"): Promise<void> {
     const key = hand === "main" ? "mainHand" : "offHand";
@@ -196,7 +203,19 @@ export async function useItem(env: E2eEnv, bot: TestBot, hand: "main" | "off"): 
     // `useHeldItem` is the main hand only; mineflayer's own call takes the off hand.
     if (hand === "off") bot.raw.activateItem(true);
     else bot.useHeldItem();
-    await env.sayUntil(bot.username, "/minecraft:me use-handled", /\* \w+ use-handled/);
+    await settle(env, bot);
+}
+
+/**
+ * Swings the main hand in the air (a left click: no use of the item), then waits until the server
+ * has handled it. Waits first until the client holds something in the main hand.
+ */
+export async function swingArm(env: E2eEnv, bot: TestBot): Promise<void> {
+    const holding = await env.waitUntil(() => clientHands(bot).mainHand !== null, SETUP_TIMEOUT_MS);
+    if (!holding)
+        throw new Error(`setup failed: ${bot.username}'s client holds nothing in the main hand`);
+    bot.swingArm();
+    await settle(env, bot);
 }
 
 /** Puts a player where the plugin can be tested: Essentials permission, clear server, at the spot. */

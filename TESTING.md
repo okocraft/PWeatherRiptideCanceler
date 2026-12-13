@@ -5,17 +5,18 @@
 These tests provide the in-game coverage needed before releasing PWeatherRiptideCanceler. A PASS means that the plugin's user-visible behavior works on the current Paper runtime:
 
 - A player whose client-side weather is storm (Essentials `/pweather storm`) while the server is clear loses a riptide trident held in the main hand or the off hand (it is dropped).
-- Nothing is dropped when the client would not see rain, when the server rains too, or when the item is not a held riptide trident.
+- Nothing is dropped when the client would not see rain, when the server rains too, when the item is not a held riptide trident, or when the player only left-clicks (swings the arm).
+- No item is ever lost: when another plugin cancels the drop, both hands keep their items.
 - The plugin enables, finds the Paper-internal rain field it reads, and logs no error.
 
-The tests are automated in [`e2e/`](e2e), one scenario file per plan item (`OP-000`, `BT-001` to `BT-005`). They run on a real Paper server with bot players, LuckPerms (permissions, no `op`) and EssentialsX (`/pweather`): build the plugin with `./gradlew build`, then run `paper-e2e run` in `e2e/` (the version of `paper-e2e` is pinned in `e2e/e2e.config.json`), or start the `E2E` workflow. What the bots cannot show (that a real client would otherwise launch with the riptide trident) stays a manual check.
+The tests are automated in [`e2e/`](e2e), one scenario file per plan item (`OP-000`, `BT-001` to `BT-007`). They run on a real Paper server with bot players, LuckPerms (permissions, no `op`) and EssentialsX (`/pweather`): build the plugin with `./gradlew build`, then run `paper-e2e run` in `e2e/` (the version of `paper-e2e` is pinned in `e2e/e2e.config.json`), or start the `E2E` workflow. What the bots cannot show (that a real client would otherwise launch with the riptide trident) stays a manual check.
 
 ## Core Behaviors
 
 ### CB-001: Drop on client-only rain
 
 Description:
-A player who right-clicks (uses an item) with a riptide-enchanted trident in the main hand, is not in water, has a client-side rain level above 0.2 (set by `Player#setPlayerWeather`, for example Essentials `/pweather storm`), would see rain at their position (sky visible, no motion-blocking block above, biome precipitation RAIN) and is not rained on by the server, has the trident dropped as an item (`Player#dropItem(true)`); the client inventory is refreshed.
+A player who right-clicks (`RIGHT_CLICK_AIR`, or `RIGHT_CLICK_BLOCK` on a block that consumes the click, which is accepted, see below) with a riptide-enchanted trident in the main hand, is not in water, has a client-side rain level above 0.2 (set by `Player#setPlayerWeather`, for example Essentials `/pweather storm`), would see rain at their position (sky visible, no motion-blocking block above, biome precipitation RAIN) and is not rained on by the server, has the trident dropped as an item (`Player#dropItem(true)`); the client inventory is refreshed. A left click (`LEFT_CLICK_AIR`, `LEFT_CLICK_BLOCK`) is not a use and drops nothing.
 
 Importance:
 This is the plugin's only feature: without it the client launches the player with riptide while the server refuses, which desyncs the player.
@@ -26,7 +27,7 @@ Related code:
 ### CB-002: Off-hand trident
 
 Description:
-The same applies to a trident in the off hand: the off-hand trident is dropped (the main-hand item is swapped away, the off-hand item dropped, the main-hand item restored) and the main-hand item is unchanged.
+The same applies to a trident in the off hand: the off-hand trident is dropped (the main-hand item is swapped away, the off-hand item dropped, the main-hand item restored) and the main-hand item is unchanged. When another plugin cancels `PlayerDropItemEvent`, nothing is dropped, and both hands are restored to what they held before (the plugin cannot prevent the riptide then).
 
 Importance:
 Riptide can be used from either hand.
@@ -48,7 +49,7 @@ Related code:
 ### CB-004: Conditions that are not client-only rain
 
 Description:
-Nothing is dropped when: no player weather is set and the server is clear; the player weather is clear (rain level 0.2 or below); the item has no Riptide or is not a trident; the player is in water; a motion-blocking block is above the player; the trident is not in a hand.
+Nothing is dropped when: the click is a left click; no player weather is set and the server is clear; the player weather is clear (rain level 0.2 or below); the item has no Riptide or is not a trident; the player is in water; a motion-blocking block is above the player; the trident is not in a hand.
 
 Importance:
 Dropping items in unrelated situations would lose players' items.
@@ -108,7 +109,7 @@ Platform:
 Paper | Bukkit API
 
 Usage:
-The plugin handles `PlayerInteractEvent` for the event's hand (`HAND`, `OFF_HAND`). Right-click in the air is delivered with the event already cancelled by Paper, so the handler must not use `ignoreCancelled`.
+The plugin handles `PlayerInteractEvent` for right-click actions and the event's hand (`HAND`, `OFF_HAND`). Right-click in the air is delivered with the event already cancelled by Paper, so the handler must not use `ignoreCancelled`.
 
 Affected behaviors:
 - CB-001
@@ -176,7 +177,7 @@ Platform:
 Paper | Bukkit API
 
 Usage:
-`PlayerInventory#getItem(EquipmentSlot)`, `ItemStack#getEnchantmentLevel(RIPTIDE)`, `Player#dropItem(true)` (which fires `PlayerDropItemEvent`), `Player#isInWater`, `Player#updateInventory`.
+`PlayerInventory#getItem(EquipmentSlot)`, `ItemStack#getEnchantmentLevel(RIPTIDE)`, `Player#dropItem(true)` (which fires `PlayerDropItemEvent` and returns false when it is cancelled), `Player#isInWater`, `Player#updateInventory`.
 
 Affected behaviors:
 - CB-001
@@ -378,6 +379,54 @@ Covers:
 - CB-004
 - DP-002
 
+### BT-006: A left click with a riptide trident does not drop it
+
+Purpose:
+Verify that only a use (right click) is cancelled: punching or swinging with the trident costs nothing.
+
+Setup:
+1. As BT-001 (client-side storm at level 1, server clear).
+
+Operation (same use rules as BT-003):
+1. Hold a Riptide III trident and swing the arm (left click in the air).
+2. Control: hold a Riptide III trident and right-click in the air.
+
+Pass criteria:
+- Step 1: the trident stays in the main hand and no item entity exists.
+- Step 2: the trident is dropped.
+
+Covers:
+- CB-004
+- DP-001
+
+### BT-007: No item is lost when another plugin cancels the drop
+
+Purpose:
+Verify that a `PlayerDropItemEvent` cancelled by another plugin never deletes an item: both hands are restored.
+
+Setup:
+1. As BT-001 (client-side storm at level 1, server clear). The helper plugin cancels every `PlayerDropItemEvent` (`e2ecancel`; its `E2E CANCELLED` lines show the plugin tried to drop).
+
+Operation (before each step: remove item entities and A's items, then equip as stated):
+1. Stick in the main hand, Riptide III trident in the off hand; have A use the off-hand item.
+2. Riptide III tridents in both hands; have A use the off-hand item.
+3. Empty main hand, Riptide III trident in the off hand; have A use the off-hand item.
+4. Riptide III trident in the main hand; have A use the main-hand item.
+
+Pass criteria:
+- Every step: the drop was cancelled (at least one `E2E CANCELLED` line) and no item entity exists.
+- Step 1: the main hand holds the stick and the off hand the trident, on the server and on A's client.
+- Step 2: both hands hold a Riptide III trident.
+- Step 3: the main hand is empty and the off hand holds the trident.
+- Step 4: the main hand holds the trident.
+
+Covers:
+- CB-002
+- DP-004
+
+Notes:
+The control is the same operation without the cancelling plugin (BT-002 steps 1 to 3 and BT-001). The riptide itself is not prevented when the drop is cancelled: the trident stays in hand, which a bot cannot show to launch.
+
 ## Conditional Test Areas
 
 ### CT-001: Weather logic
@@ -408,7 +457,7 @@ Possible regressions:
 - The off-hand path swaps or loses items.
 
 Recommended verification:
-Run BT-001, BT-002, BT-003.
+Run BT-001, BT-002, BT-003, BT-006, BT-007.
 
 ## Test design notes
 
@@ -425,13 +474,14 @@ Run BT-001, BT-002, BT-003.
 - The sky-visibility test (`canSeeSky`) on its own: a stone roof triggers it together with the heightmap test, glass (BT-004 step 2) isolates the heightmap test only.
 - Head-height position check (`pos2`): same column as the feet position, so no scenario can isolate it.
 
+## Accepted behavior
+
+- A right click on a block that consumes the click (a chest) also drops the trident. This is intended: any right-click action with a riptide trident in client-only rain is treated alike, so the restriction is uniform. It is not tested.
+- When another plugin cancels the drop, the trident stays in the hand and the riptide is not prevented. The plugin cannot distinguish a client that will launch from one that will not, and keeping the item is the safe choice.
+
 ## Held cases (suspected bugs)
 
-These are not automated and no check asserts or conforms to them. They are reported to the maintainers (see the pull request).
-
-- HC-1 A left click (arm swing) with a riptide trident in client-only rain drops the trident (source line 34-36: action not checked; observed on 26.3 build 273).
-- HC-2 A right click on a block that consumes the click (a chest) drops the trident (observed).
-- HC-3 When another plugin cancels `PlayerDropItemEvent`, an off-hand riptide trident is deleted (source line 66-72; observed with `e2ecancel`); a main-hand trident stays and riptide is not stopped.
+None.
 
 ## Maintenance Rules
 
@@ -439,5 +489,5 @@ Update this file when:
 
 - A Core Behavior is added, removed, or changed.
 - The plugin's dependency on Minecraft or Paper changes (especially the `pluginRainPosition` field).
-- A held case is fixed in the plugin: turn it into a scenario.
+- A held case is fixed in the plugin: turn it into a scenario (HC-1 and HC-3 became BT-006 and BT-007).
 - A baseline test proves unstable or redundant.
